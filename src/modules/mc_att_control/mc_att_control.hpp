@@ -124,6 +124,10 @@ private:
 	hrt_abstime _last_run{0};
 	hrt_abstime _last_attitude_setpoint{0};
 
+	// Timed pitch-step override reference
+	hrt_abstime _pitch_step_time_ref{0};
+	bool _pitch_step_ref_initialized{false};
+
 	bool _reset_yaw_sp{true};
 	bool _heading_good_for_control{true}; ///< initialized true to have heading lock when local position never published
 	bool _vehicle_type_rotary_wing{true};
@@ -155,4 +159,3 @@ private:
 		(ParamInt<px4::params::MPC_THR_CURVE>)      _param_mpc_thr_curve        /**< throttle curve behavior */
 	)
 };
-

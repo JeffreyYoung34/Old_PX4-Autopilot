@@ -52,9 +52,22 @@ void AttitudeControl::setProportionalGain(const matrix::Vector3f &proportional_g
 	}
 }
 
-matrix::Vector3f AttitudeControl::update(const Quatf &q) const
+matrix::Vector3f AttitudeControl::update(const Quatf &q, const float time_since_reference_s) const
 {
 	Quatf qd = _attitude_setpoint_q;
+
+	// Apply timed pitch-step override in the NED/world frame.
+	// Left multiplication means the added pitch rotation is defined in the inertial frame.
+	if (_pitch_step_override_enabled) {
+		const float t_start = _pitch_step_start_time_s;
+		const float t_end = _pitch_step_start_time_s + _pitch_step_duration_s;
+
+		if ((time_since_reference_s >= t_start) && (time_since_reference_s <= t_end)) {
+			const Quatf q_pitch_ned(Eulerf(0.f, _pitch_step_rad, 0.f));
+			qd = q_pitch_ned * qd;
+			qd.normalize();
+		}
+	}
 
 	// calculate reduced desired attitude neglecting vehicle's yaw to prioritize roll and pitch
 	const Vector3f e_z = q.dcm_z();
@@ -75,10 +88,12 @@ matrix::Vector3f AttitudeControl::update(const Quatf &q) const
 	// mix full and reduced desired attitude
 	Quatf q_mix = qd_red.inversed() * qd;
 	q_mix.canonicalize();
+
 	// catch numerical problems with the domain of acosf and asinf
 	q_mix(0) = math::constrain(q_mix(0), -1.f, 1.f);
 	q_mix(3) = math::constrain(q_mix(3), -1.f, 1.f);
-	qd = qd_red * Quatf(cosf(_yaw_w * acosf(q_mix(0))), 0, 0, sinf(_yaw_w * asinf(q_mix(3))));
+
+	qd = qd_red * Quatf(cosf(_yaw_w * acosf(q_mix(0))), 0.f, 0.f, sinf(_yaw_w * asinf(q_mix(3))));
 
 	// quaternion attitude control law, qe is rotation from q to qd
 	const Quatf qe = q.inversed() * qd;
@@ -93,9 +108,9 @@ matrix::Vector3f AttitudeControl::update(const Quatf &q) const
 	// Feed forward the yaw setpoint rate.
 	// yawspeed_setpoint is the feed forward commanded rotation around the world z-axis,
 	// but we need to apply it in the body frame (because _rates_sp is expressed in the body frame).
-	// Therefore we infer the world z-axis (expressed in the body frame) by taking the last column of R.transposed (== q.inversed)
-	// and multiply it by the yaw setpoint rate (yawspeed_setpoint).
-	// This yields a vector representing the commanded rotatation around the world z-axis expressed in the body frame
+	// Therefore we infer the world z-axis (expressed in the body frame) by taking the last column of
+	// R.transposed (== q.inversed) and multiply it by the yaw setpoint rate (yawspeed_setpoint).
+	// This yields a vector representing the commanded rotation around the world z-axis expressed in the body frame
 	// such that it can be added to the rates setpoint.
 	if (std::isfinite(_yawspeed_setpoint)) {
 		rate_setpoint += q.inversed().dcm_z() * _yawspeed_setpoint;

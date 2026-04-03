@@ -60,7 +60,6 @@ MulticopterAttitudeControl::MulticopterAttitudeControl(bool vtol) :
 	_loop_perf(perf_alloc(PC_ELAPSED, MODULE_NAME": cycle")),
 	_vtol(vtol)
 {
-
 	parameters_updated();
 }
 
@@ -91,6 +90,16 @@ MulticopterAttitudeControl::parameters_updated()
 	using math::radians;
 	_attitude_control.setRateLimit(Vector3f(radians(_param_mc_rollrate_max.get()), radians(_param_mc_pitchrate_max.get()),
 						radians(_param_mc_yawrate_max.get())));
+
+	// Timed pitch-step override:
+	// begin 10 seconds after hover/airborne reference,
+	// hold a +10 degree pitch step for 5 seconds.
+	_attitude_control.setTimedPitchStepOverride(
+		true,
+		10.0f,
+		5.0f,
+		radians(10.0f)
+	);
 
 	_man_tilt_max = math::radians(_param_mpc_man_tilt_max.get());
 }
@@ -261,7 +270,6 @@ MulticopterAttitudeControl::Run()
 				_vtol = vehicle_status.is_vtol;
 				_vtol_in_transition_mode = vehicle_status.in_transition_mode;
 				_vtol_tailsitter = vehicle_status.is_vtol_tailsitter;
-
 			}
 		}
 
@@ -282,6 +290,24 @@ MulticopterAttitudeControl::Run()
 
 		bool run_att_ctrl = _vehicle_control_mode.flag_control_attitude_enabled && (is_hovering || is_tailsitter_transition);
 
+		float time_since_reference_s = 0.f;
+
+		// Start timer once attitude control is active in hover mode.
+		// This older PX4 variant does not track landed state here, so the reference
+		// is tied to active hover attitude-control engagement.
+		if (run_att_ctrl && is_hovering) {
+			if (!_pitch_step_ref_initialized) {
+				_pitch_step_time_ref = v_att.timestamp_sample;
+				_pitch_step_ref_initialized = true;
+			}
+
+			time_since_reference_s = (v_att.timestamp_sample - _pitch_step_time_ref) * 1e-6f;
+
+		} else {
+			_pitch_step_time_ref = 0;
+			_pitch_step_ref_initialized = false;
+		}
+
 		if (run_att_ctrl) {
 
 			// Generate the attitude setpoint from stick inputs if we are in Manual/Stabilized mode
@@ -298,7 +324,7 @@ MulticopterAttitudeControl::Run()
 				_man_pitch_input_filter.reset(0.f);
 			}
 
-			Vector3f rates_sp = _attitude_control.update(q);
+			Vector3f rates_sp = _attitude_control.update(q, time_since_reference_s);
 
 			const hrt_abstime now = hrt_absolute_time();
 			autotune_attitude_control_status_s pid_autotune;
@@ -398,7 +424,6 @@ https://www.research-collection.ethz.ch/bitstream/handle/20.500.11850/154099/eth
 
 	return 0;
 }
-
 
 /**
  * Multicopter attitude control app start / stop handling function
