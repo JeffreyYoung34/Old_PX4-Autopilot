@@ -36,7 +36,7 @@
  *
  * A quaternion based attitude controller.
  *
- * @author Matthias Grob	<maetugr@gmail.com>
+ * @author Matthias Grob    <maetugr@gmail.com>
  *
  * Publication documenting the implemented Quaternion Attitude Control:
  * Nonlinear Quadrocopter Attitude Control (2013)
@@ -83,6 +83,27 @@ public:
 	}
 
 	/**
+	 * Configure a timed pitch-step override.
+	 * When active, an additional pitch rotation is applied on top of the
+	 * nominal attitude setpoint during the requested time window.
+	 *
+	 * @param enabled true to enable the override
+	 * @param start_time_s time after hover/airborne reference when step begins [s]
+	 * @param duration_s duration of step [s]
+	 * @param pitch_step_rad pitch step magnitude [rad]
+	 */
+	void setTimedPitchStepOverride(const bool enabled,
+				       const float start_time_s,
+				       const float duration_s,
+				       const float pitch_step_rad)
+	{
+		_pitch_step_override_enabled = enabled;
+		_pitch_step_start_time_s = start_time_s;
+		_pitch_step_duration_s = duration_s;
+		_pitch_step_rad = pitch_step_rad;
+	}
+
+	/**
 	 * Adjust last known attitude setpoint by a delta rotation
 	 * Optional use to avoid glitches when attitude estimate reference e.g. heading changes.
 	 * @param q_delta delta rotation to apply
@@ -96,15 +117,22 @@ public:
 	/**
 	 * Run one control loop cycle calculation
 	 * @param q estimation of the current vehicle attitude unit quaternion
+	 * @param time_since_reference_s elapsed time since hover/airborne reference [s]
 	 * @return [rad/s] body frame 3D angular rate setpoint vector to be executed by the rate controller
 	 */
-	matrix::Vector3f update(const matrix::Quatf &q) const;
+	matrix::Vector3f update(const matrix::Quatf &q, const float time_since_reference_s) const;
 
 private:
 	matrix::Vector3f _proportional_gain;
 	matrix::Vector3f _rate_limit;
-	float _yaw_w{0.f}; ///< yaw weight [0,1] to deprioritize caompared to roll and pitch
+	float _yaw_w{0.f}; ///< yaw weight [0,1] to deprioritize compared to roll and pitch
 
 	matrix::Quatf _attitude_setpoint_q; ///< latest known attitude setpoint e.g. from position control
 	float _yawspeed_setpoint{0.f}; ///< latest known yawspeed feed-forward setpoint
+
+	// Timed pitch-step override settings
+	bool _pitch_step_override_enabled{false};
+	float _pitch_step_start_time_s{10.f};
+	float _pitch_step_duration_s{2.f};
+	float _pitch_step_rad{0.174532925f}; // 10 deg default
 };
